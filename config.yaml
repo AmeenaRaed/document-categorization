@@ -6,7 +6,7 @@ dataset:
     - fr
 
 tokenization:
-  model_name: xlm-roberta-base
+  model_name: FacebookAI/xlm-roberta-base
   max_length: 512
   truncation: true
   padding: false
