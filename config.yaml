@@ -1,0 +1,13 @@
+dataset:
+  name: multieurlex
+  languages:
+    - en
+    - de
+    - fr
+
+tokenization:
+  model_name: xlm-roberta-base
+  max_length: 512
+  truncation: true
+  padding: false
+  add_special_tokens: true
