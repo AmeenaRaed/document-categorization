@@ -17,16 +17,18 @@ def text_normalization(text):
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
 # XLM-RoBERTa
-def text_tokenization(text):
+def text_tokenization(text, padding=None):
     if isinstance(text, str) or text is None:
-        texts = text_normalization(text)
+        texts = [text_normalization(text)]
     else:
         texts = [text_normalization(item) for item in text]
+
+    padding = PADDING if padding is None else padding
 
     return tokenizer(
         texts,
         max_length=MAX_LENGTH,
-        padding=PADDING, #Extend shorter docs
+        padding=padding,
         truncation=TRUNCATION ,
         add_special_tokens=ADD_SPECIAL_TOKENS, #To identify sequence boundaries
     )

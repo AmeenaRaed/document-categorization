@@ -9,5 +9,5 @@ tokenization:
   model_name: FacebookAI/xlm-roberta-base
   max_length: 512
   truncation: true
-  padding: false
+  padding: max_length
   add_special_tokens: true

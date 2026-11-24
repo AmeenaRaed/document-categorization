@@ -6,6 +6,9 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
 with CONFIG_PATH.open("r", encoding="utf-8") as file:
     config = yaml.safe_load(file) or {}
 
+DATASET_NAME = config.get("name", "multieurlex")
+LANGUAGES = config.get("languages", ["en"])
+
 tokenization_config = config.get("tokenization", {})
 MODEL_NAME = (
     tokenization_config.get("model_name")

@@ -1,27 +1,26 @@
-from datasets import load_dataset
+from datasets import load_dataset, load_from_disk
 from pathlib import Path
-import yaml
+from utils.config import DATASET_NAME, LANGUAGES
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
+RAW_DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "raw_documents"
 
-with CONFIG_PATH.open("r", encoding="utf-8") as file:
-    config = yaml.safe_load(file) or {}
-
-dataset_config = config.get("dataset", {})
-
-DATASET_NAME = dataset_config.get("name", "multieurlex")
-LANGUAGES = dataset_config.get("languages", ["en"])
-
-for language in LANGUAGES:
-
+def download_dataset(language):
     dataset = load_dataset(
         "nlpaueb/multi_eurlex",
         language,
         trust_remote_code=True
     )
-
-    save_path = Path("data/raw_documents") / f"multieurlex_{language}"
-
+    save_path = RAW_DATA_PATH / f"{DATASET_NAME}_{language}"
     dataset.save_to_disk(str(save_path))
+    return dataset
 
-    print(f"Saved {language} dataset to {save_path}")
+
+def load_saved_dataset(language):
+    save_path = RAW_DATA_PATH / f"{DATASET_NAME}_{language}"
+    return load_from_disk(str(save_path))
+
+
+if __name__ == "__main__":
+    for language in LANGUAGES:
+        download_dataset(language)
+        print(f"Saved {language} dataset")
