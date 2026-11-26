@@ -1,6 +1,7 @@
 /.venv
 /__pycache__
 /*/__pycache__
-/data/raw_documents/multieurlex/*/cache-*.arrow
+/data/raw_documents/*/*/cache-*.arrow
 /data/tokenized_documents/multieurlex_test
+/data/trained_classifier/
 

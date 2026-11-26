@@ -1,11 +1,47 @@
 import numpy as np 
-from transformers import TFAutoModel
-from utils.config import MODEL_NAME
-import keras
+from transformers import AutoConfig, AutoTokenizer, TFAutoModel
+from utils.config import MODEL_NAME, ADD_SPECIAL_TOKENS, MAX_LENGTH, PADDING, TRUNCATION
 import tensorflow as tf
-from keras import layers
+import tf_keras as keras
+from tf_keras import layers
+import json
+from pathlib import Path
+from utils.text_preprocessing import text_tokenization
+from utils.transfer_learning import get_encoder
 
 NUM_LABELS = 21
+ 
+LABEL_IDS = [
+    "100149", "100160", "100148", "100147", "100152",
+    "100143", "100156", "100158", "100154", "100153",
+    "100142", "100145", "100150", "100162", "100159",
+    "100144", "100151", "100157", "100161", "100146",
+    "100155"
+]
+
+LABEL_NAMES = [
+    "Social Questions",
+    "Industry",
+    "Finance",
+    "Economics, Trade and Commerce",
+    "Business and Competition",
+    "International Relations",
+    "Agriculture, Forestry and Fisheries",
+    "Production, Technology and Research",
+    "Transport",
+    "Employment and Working Conditions",
+    "Politics",
+    "Law",
+    "Education and Communications",
+    "International Organisations",
+    "Energy",
+    "European Union",
+    "Science",
+    "Agri-foodstuffs",
+    "Geography",
+    "Economics",
+    "Environment"
+]
 
 #HELPER
 def encode_labels(labels):
@@ -14,8 +50,9 @@ def encode_labels(labels):
     return encoded
 
 #Classification 
-def build_classifier():
-    encoder = TFAutoModel.from_pretrained(MODEL_NAME)
+def build_classifier(encoder=None, compile_for_training=True):
+    if encoder is None:
+        encoder = TFAutoModel.from_pretrained(MODEL_NAME)
     
     #inputs 
     input_ids = keras.Input(
@@ -42,7 +79,7 @@ def build_classifier():
     
     predictions = layers.Dense(
         NUM_LABELS,
-        acrivation="sigmoid",)(x)
+        activation="sigmoid")(x)
     
     model = keras.Model(
         inputs={
@@ -52,16 +89,79 @@ def build_classifier():
         outputs=predictions
     )
 
-    model.compile(
-        optimizer=keras.optimizers.Adam(
-            learning_rate=2e-5
-        ),
-        loss="binary_crossentropy",
-        metrics=[
-            keras.metrics.BinaryAccuracy(
-                name="binary_accuracy"
-            )
-        ]
-    )
+    if compile_for_training:
+        model.compile(
+            optimizer=keras.optimizers.Adam(
+                learning_rate=2e-5
+            ),
+            loss="binary_crossentropy",
+            metrics=[
+                keras.metrics.BinaryAccuracy(
+                    name="binary_accuracy"
+                )
+            ]
+        )
     
     return model
+
+
+###HELPERS
+
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parent.parent / "data" / "trained_classifier"
+
+def save_classifier(model, tokenizer, directory):
+    directory = Path(directory)
+    if directory.exists() and any(directory.iterdir()):
+        raise FileExistsError(f"Model directory is not empty: {directory}")
+    directory.mkdir(parents=True, exist_ok=True)
+    encoder = get_encoder(model)
+    encoder.config.save_pretrained(directory / "encoder")
+    tokenizer.save_pretrained(directory / "tokenizer")
+    tf.train.Checkpoint(encoder=encoder, head=model.layers[-1]).write(str(directory / "classifier"))
+    metadata = {
+        "weights_format": "tf_checkpoint",
+        "label_ids": LABEL_IDS,
+        "label_names": LABEL_NAMES,
+        "max_length": MAX_LENGTH,
+        "truncation": TRUNCATION,
+        "padding": PADDING,
+        "add_special_tokens": ADD_SPECIAL_TOKENS,
+    }
+    (directory / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+
+def load_classifier(directory):
+    directory = Path(directory)
+    metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
+    if metadata["label_ids"] != LABEL_IDS or metadata["label_names"] != LABEL_NAMES:
+        raise ValueError("Saved classifier labels do not match the current classifier.")
+    config = AutoConfig.from_pretrained(directory / "encoder", local_files_only=True)
+    encoder = TFAutoModel.from_config(config)
+    model = build_classifier(encoder=encoder, compile_for_training=False)
+    if metadata.get("weights_format") == "tf_checkpoint":
+        tf.train.Checkpoint(encoder=encoder, head=model.layers[-1]).read(
+            str(directory / "classifier")
+        ).assert_consumed()
+    elif metadata.get("weights_format") is None:
+        model.load_weights(str(directory / "classifier.weights.h5"))
+    else:
+        raise ValueError(f"Unsupported classifier weights format: {metadata['weights_format']}")
+    tokenizer = AutoTokenizer.from_pretrained(directory / "tokenizer", local_files_only=True)
+    return model, tokenizer, metadata
+
+
+def predict_categories(text, model, tokenizer, metadata):
+    tokens = text_tokenization(
+        text,
+        tokenizer=tokenizer,
+        padding=metadata["padding"],
+        max_length=metadata["max_length"],
+        truncation=metadata["truncation"],
+        add_special_tokens=metadata["add_special_tokens"],
+    )
+    inputs = {
+        key: np.asarray(tokens[key], dtype=np.int32)
+        for key in ("input_ids", "attention_mask")
+    }
+    probabilities = model(inputs, training=False).numpy()[0]
+    return dict(zip(metadata["label_names"], probabilities.tolist()))

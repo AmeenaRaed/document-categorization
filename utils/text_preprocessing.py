@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from functools import lru_cache
 from transformers import AutoTokenizer
 from utils.config import MODEL_NAME, MAX_LENGTH, TRUNCATION, PADDING, ADD_SPECIAL_TOKENS
 
@@ -15,9 +16,13 @@ def text_normalization(text):
     text = " ".join(text.split())
     return text.strip()
 
-tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+@lru_cache(maxsize=1)
+def get_tokenizer():
+    return AutoTokenizer.from_pretrained(MODEL_NAME)
+
+
 # XLM-RoBERTa
-def text_tokenization(text, padding=None):
+def text_tokenization(text, padding=None, tokenizer=None, max_length=MAX_LENGTH, truncation=TRUNCATION, add_special_tokens=ADD_SPECIAL_TOKENS):
     if isinstance(text, str) or text is None:
         texts = [text_normalization(text)]
     else:
@@ -25,12 +30,13 @@ def text_tokenization(text, padding=None):
 
     padding = PADDING if padding is None else padding
 
+    tokenizer = get_tokenizer() if tokenizer is None else tokenizer
     return tokenizer(
         texts,
-        max_length=MAX_LENGTH,
+        max_length=max_length,
         padding=padding,
-        truncation=TRUNCATION ,
-        add_special_tokens=ADD_SPECIAL_TOKENS, #To identify sequence boundaries
+        truncation=truncation,
+        add_special_tokens=add_special_tokens,
     )
 
 def preprocess_dataset(dataset):

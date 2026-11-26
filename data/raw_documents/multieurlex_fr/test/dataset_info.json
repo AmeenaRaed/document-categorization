@@ -1,0 +1,84 @@
+{
+  "builder_name": "multi_eurlex",
+  "citation": "@InProceedings{xenouleas-etal-2022-realistic-multieurlex,\n  author = {Xenouleas, Stratos\n                and Tsoukara, Alexia\n                and Panagiotakis, Giannis\n                and Chalkidis, Ilias\n                and Androutsopoulos, Ion},\n  title = {Realistic Zero-Shot Cross-Lingual Transfer in Legal Topic Classification},\n  booktitle = {Proceedings of 12th Hellenic Conference on Artificial Intelligence (SETN 2022)},\n  year = {2022},\n  publisher = {Association for Computer Machinery},\n  location = {Corfu, Greece},\n}",
+  "config_name": "fr",
+  "dataset_name": "multi_eurlex",
+  "dataset_size": 164507429,
+  "description": "An non-parallel version of the MultiEURLEX datasets released by Chalkidis et al. (2021). \nMultiEURLEX comprises 65k EU laws in 23 official EU languages (some low-ish resource).\nEach EU law has been annotated with EUROVOC concepts (labels) by the Publication Office of EU.\nAs with the English EURLEX, the goal is to predict the relevant EUROVOC concepts (labels);\nthis is multi-label classification task (given the text, predict multiple labels).\nIn this version, MultiEURLEX comprises non-parallel documents across 5 languages (English, German, French, Greek, \nand Slovakian) including translations from English to the rest of the 4 available languages.\n",
+  "download_checksums": {
+    "multi_eurlex_translated.zip": {
+      "num_bytes": 786507619,
+      "checksum": null
+    }
+  },
+  "download_size": 786507619,
+  "features": {
+    "celex_id": {
+      "dtype": "string",
+      "_type": "Value"
+    },
+    "text": {
+      "dtype": "string",
+      "_type": "Value"
+    },
+    "labels": {
+      "feature": {
+        "names": [
+          "100149",
+          "100160",
+          "100148",
+          "100147",
+          "100152",
+          "100143",
+          "100156",
+          "100158",
+          "100154",
+          "100153",
+          "100142",
+          "100145",
+          "100150",
+          "100162",
+          "100159",
+          "100144",
+          "100151",
+          "100157",
+          "100161",
+          "100146",
+          "100155"
+        ],
+        "_type": "ClassLabel"
+      },
+      "_type": "Sequence"
+    }
+  },
+  "homepage": "https://github.io/iliaschalkidis",
+  "license": "",
+  "size_in_bytes": 951015048,
+  "splits": {
+    "train": {
+      "name": "train",
+      "num_bytes": 85817995,
+      "num_examples": 11000,
+      "dataset_name": "multi_eurlex"
+    },
+    "test": {
+      "name": "test",
+      "num_bytes": 68520115,
+      "num_examples": 5000,
+      "dataset_name": "multi_eurlex"
+    },
+    "validation": {
+      "name": "validation",
+      "num_bytes": 10169319,
+      "num_examples": 1000,
+      "dataset_name": "multi_eurlex"
+    }
+  },
+  "version": {
+    "version_str": "1.0.0",
+    "description": "",
+    "major": 1,
+    "minor": 0,
+    "patch": 0
+  }
+}
