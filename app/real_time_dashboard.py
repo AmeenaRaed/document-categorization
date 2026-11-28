@@ -1,6 +1,8 @@
 import sys
 import time
 import os
+import json
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -18,6 +20,9 @@ def cached_classifier(model_dir, metadata_mtime, weights_mtime):
 
 st.set_page_config(page_title="Document Categorization", layout="wide")
 st.title("Document Categorization and Tagging")
+
+if "history" not in st.session_state:
+    st.session_state.history = []
 
 language_choice = st.selectbox("Language", ["auto", "en", "de", "fr"])
 threshold = st.slider("Category probability threshold", 0.0, 1.0, 0.5, 0.05)
@@ -50,14 +55,36 @@ if st.button("Analyze document", type="primary"):
     categories = [(name, score) for name, score in category_scores.items() if score > threshold]
     tagging_result = tag_document(text, detected_language)
     elapsed = time.perf_counter() - start
+    st.session_state.result = {
+        "language": detected_language,
+        "scores": category_scores,
+        "categories": categories,
+        "tagging": tagging_result,
+        "elapsed": elapsed,
+    }
+    st.session_state.history.append({
+        "time": datetime.now(),
+        "language": detected_language,
+        "categories": [name for name, _ in categories],
+        "tags": tagging_result["tags"],
+        "confidence": max(category_scores.values()),
+        "elapsed": elapsed,
+    })
 
-    col1, col2, col3 = st.columns(3)
+if "result" in st.session_state:
+    result = st.session_state.result
+    detected_language = result["language"]
+    category_scores = result["scores"]
+    categories = sorted(result["categories"], key=lambda item: item[1], reverse=True)
+    tagging_result = result["tagging"]
+    elapsed = result["elapsed"]
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("Categories", len(categories))
     col2.metric("Highest category probability", f"{max(category_scores.values()):.1%}")
     col3.metric("Language", detected_language)
+    col4.metric("Tags", len(tagging_result["tags"]))
 
     st.subheader("Predicted categories")
-    categories.sort(key=lambda x: x[1], reverse=True)
     st.write(categories if categories else "No categories exceed the threshold.")
 
     left, right = st.columns(2)
@@ -86,3 +113,92 @@ if st.button("Analyze document", type="primary"):
     st.bar_chart(score_data.set_index("Category"))
 
     st.caption(f"Processing time: {elapsed * 1000:.1f} ms")
+
+#Session
+st.header("Session monitoring")
+history = pd.DataFrame(st.session_state.history)
+if history.empty:
+    st.info("Analyze documents to see session statistics and trends.")
+else:
+    total_time = history["elapsed"].sum()
+    columns = st.columns(4)
+    columns[0].metric("Documents", len(history))
+    columns[1].metric("Average latency", f"{history['elapsed'].mean() * 1000:.1f} ms")
+    columns[2].metric("Processing speed", f"{len(history) / total_time:.2f} documents/s" if total_time > 0 else "N/A")
+    columns[3].metric("Average highest category probability", f"{history['confidence'].mean():.1%}")
+    st.caption("Session only. Latency includes model loading on the first request.")
+
+    st.subheader("Language breakdown")
+    st.bar_chart(history["language"].value_counts().rename("Documents"))
+    for field, title in (("categories", "Categories"), ("tags", "Tags")):
+        counts = history[["time", field]].explode(field).dropna(subset=[field])
+        st.subheader(f"{title} frequency")
+        if counts.empty:
+            st.info(f"No {title.lower()} in this session.")
+            continue
+        st.bar_chart(counts[field].value_counts().rename("Count"))
+        counts["time"] = counts["time"].dt.floor("min")
+        trend = counts.groupby(["time", field]).size().unstack(fill_value=0)
+        st.subheader(f"{title} over time")
+        st.line_chart(trend)
+
+# Classification evaluation section
+st.header("Classification evaluation")
+model_dir = Path(os.environ.get("CLASSIFIER_PATH", DEFAULT_MODEL_DIR))
+default_report = ROOT / "evaluation.json"
+report_path = Path(os.environ.get(
+    "EVALUATION_REPORT",
+    default_report if default_report.is_file() else model_dir / "performance_metrics.json",
+))
+if not report_path.is_file():
+    st.info("No evaluation report found. Run evaluate.py to produce one.")
+else:
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if not isinstance(report, dict) or not isinstance(report.get("overall"), dict):
+            raise ValueError("Expected an evaluation report with overall metrics.")
+        if "model" in report and Path(report["model"]).resolve() != model_dir.resolve():
+            raise ValueError("The evaluation report refers to a different model directory.")
+        metadata_path = model_dir / "metadata.json"
+        if metadata_path.is_file() and report_path.stat().st_mtime < metadata_path.stat().st_mtime:
+            st.warning("The evaluation report predates the current model metadata; rerun evaluation if the model changed.")
+        overall = report["overall"]
+        micro, macro = overall["micro"], overall["macro"]
+        columns = st.columns(4)
+        columns[0].metric("Exact-match accuracy", f"{overall['accuracy']:.1%}" if "accuracy" in overall else "Unavailable")
+        columns[1].metric("Micro precision", f"{micro['precision']:.1%}")
+        columns[2].metric("Micro recall", f"{micro['recall']:.1%}")
+        columns[3].metric("Micro F1", f"{micro['f1']:.1%}")
+        st.write(f"Macro precision: {macro['precision']:.1%} | Macro recall: {macro['recall']:.1%} | Macro F1: {macro['f1']:.1%}")
+        st.caption(
+            f"Report: {report_path} | Split: {report['split']} | Samples: {overall['samples']} | "
+            f"Threshold: {report['threshold']} | Per-language sample limit: {report.get('max_samples_per_language', 'not recorded')}"
+        )
+        st.caption("Exact-match accuracy requires every predicted category to match the labeled categories. Evaluation is separate from live predictions.")
+        per_language = report.get("per_language", {})
+        if per_language:
+            st.subheader("Performance by language")
+            rows = []
+            for language, metrics in per_language.items():
+                rows.append({
+                    "Language": language,
+                    "Samples": metrics["samples"],
+                    "Accuracy": metrics.get("accuracy"),
+                    "Precision": metrics["micro"]["precision"],
+                    "Recall": metrics["micro"]["recall"],
+                    "F1": metrics["micro"]["f1"],
+                })
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+            language = st.selectbox("Error analysis language", list(per_language))
+            errors = per_language[language].get("errors")
+            if errors is not None:
+                st.subheader(f"Classification errors: {language}")
+                st.dataframe(pd.DataFrame(errors).sort_values(
+                    ["false_positives", "false_negatives"], ascending=False
+                ), hide_index=True)
+            else:
+                st.info("Rerun evaluation to include exact-match accuracy and category-level errors.")
+        else:
+            st.info("Run evaluation for each language to see language-specific performance and errors.")
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        st.error(f"Cannot display evaluation report {report_path}: {error}")
