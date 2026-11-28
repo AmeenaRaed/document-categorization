@@ -6,8 +6,10 @@ from transformers import DataCollatorWithPadding
 from models.text_classifier import LABEL_IDS, build_classifier, encode_labels, DEFAULT_MODEL_DIR, save_classifier
 from utils.config import LANGUAGES
 from utils.data_loader import load_saved_dataset, combine_datasets
+from utils.evaluation import evaluate_batches
 from utils.text_preprocessing import get_tokenizer, preprocess_dataset
 from utils.transfer_learning import fine_tune_model
+import json
 
 #Convert Hugging Face dataset to TensorFlow dataset for training and validation
 def make_tf_dataset(dataset, tokenizer, batch_size, shuffle=False):
@@ -85,6 +87,16 @@ def main():
     save_classifier(model, tokenizer, args.output)
     print(f"Saved classifier to {args.output} (unfroze {history['unfrozen_layers']} encoder layers).")
 
+    performance_metrics = {
+        "split": "validation",
+        "threshold": 0.5,
+        "language": args.language,
+        "max_validation_samples": args.max_validation_samples,
+        "overall": evaluate_batches(model, splits["validation"]).result(),
+    }
+    with open(args.output / "performance_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(performance_metrics, f, indent=2)
+    print(json.dumps(performance_metrics, indent=2))
 
 if __name__ == "__main__":
     main()

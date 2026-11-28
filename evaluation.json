@@ -1,0 +1,60 @@
+{
+  "model": "/home/ameena/projects/AI-Projects/document-categorization/data/trained_classifier",
+  "split": "test",
+  "threshold": 0.5,
+  "max_samples_per_language": 50,
+  "overall": {
+    "samples": 150,
+    "micro": {
+      "precision": 0.205,
+      "recall": 0.6795580110497238,
+      "f1": 0.31498079385403327
+    },
+    "macro": {
+      "precision": 0.11714285714285715,
+      "recall": 0.5238095238095238,
+      "f1": 0.1757032912692488
+    }
+  },
+  "per_language": {
+    "en": {
+      "samples": 50,
+      "micro": {
+        "precision": 0.205,
+        "recall": 0.6795580110497238,
+        "f1": 0.31498079385403327
+      },
+      "macro": {
+        "precision": 0.11714285714285715,
+        "recall": 0.5238095238095238,
+        "f1": 0.1757032912692488
+      }
+    },
+    "de": {
+      "samples": 50,
+      "micro": {
+        "precision": 0.205,
+        "recall": 0.6795580110497238,
+        "f1": 0.31498079385403327
+      },
+      "macro": {
+        "precision": 0.11714285714285715,
+        "recall": 0.5238095238095238,
+        "f1": 0.1757032912692488
+      }
+    },
+    "fr": {
+      "samples": 50,
+      "micro": {
+        "precision": 0.205,
+        "recall": 0.6795580110497238,
+        "f1": 0.31498079385403327
+      },
+      "macro": {
+        "precision": 0.11714285714285715,
+        "recall": 0.5238095238095238,
+        "f1": 0.1757032912692488
+      }
+    }
+  }
+}
