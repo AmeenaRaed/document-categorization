@@ -5,7 +5,7 @@ from transformers import DataCollatorWithPadding
 
 from models.text_classifier import LABEL_IDS, build_classifier, encode_labels, DEFAULT_MODEL_DIR, save_classifier
 from utils.config import LANGUAGES
-from utils.data_loader import load_saved_dataset
+from utils.data_loader import load_saved_dataset, combine_datasets
 from utils.text_preprocessing import get_tokenizer, preprocess_dataset
 from utils.transfer_learning import fine_tune_model
 
@@ -38,10 +38,9 @@ def positive_int(value):
         raise argparse.ArgumentTypeError("must be a positive integer")
     return number
 
-# TO DO: Combine all language-specific datasets into a single multilingual dataset
 def main():
     parser = argparse.ArgumentParser(description="Train the multi-label document classifier.")
-    parser.add_argument("--language", choices=LANGUAGES, default="en")
+    parser.add_argument("--language", choices=[*LANGUAGES, "all"], default="all", help="Language to train on, or 'all' for multilingual training.")
     parser.add_argument("--batch-size", type=positive_int, default=8)
     parser.add_argument("--head-epochs", type=positive_int, default=1)
     parser.add_argument("--fine-tune-epochs", type=positive_int, default=1)
@@ -51,9 +50,15 @@ def main():
     parser.add_argument("--output", type=Path, default=DEFAULT_MODEL_DIR)
     args = parser.parse_args()
 
-    if args.output.exists() and any(args.output.iterdir()):
-        parser.error(f"output directory is not empty: {args.output}")
-    dataset = load_saved_dataset(args.language)
+    if args.output.exists():
+        if not args.output.is_dir():
+            parser.error(f"output path is not a directory: {args.output}")
+        if any(args.output.iterdir()):
+            parser.error(f"output directory is not empty: {args.output}")
+    if args.language == "all":
+        dataset = combine_datasets(LANGUAGES)
+    else:
+        dataset = load_saved_dataset(args.language)
     for split in ("train", "validation"):
         if split not in dataset:
             raise ValueError(f"Dataset has no {split} split.")

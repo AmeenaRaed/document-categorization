@@ -2,6 +2,7 @@
 /__pycache__
 /*/__pycache__
 /data/raw_documents/*/*/cache-*.arrow
+/data/raw_documents/combined/
 /data/tokenized_documents/multieurlex_test
 /data/trained_classifier/
 
