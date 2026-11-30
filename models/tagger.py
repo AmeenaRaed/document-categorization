@@ -1,4 +1,6 @@
+import re
 import spacy
+import unicodedata
 
 LANGUAGE_MODELS = {
     "en": "en_core_web_sm",
@@ -36,33 +38,27 @@ CONTEXT_TERMS = {
 }
 
 def detect_language(text):
-    normalized = text.lower()
-    de_markers = (" der ", " die ", " das ", " und ", " ist ", " nicht ", " für ")
-    fr_markers = (" le ", " la ", " les ", " des ", " est ", " avec ", " pour ")
-    padded = f" {normalized} "
+    words = set(re.findall(r"\b\w+\b", text.casefold()))
+    de_markers = {"der", "die", "das", "und", "ist", "nicht", "für"}
+    fr_markers = {"le", "la", "les", "des", "est", "avec", "pour"}
 
     scores = {
-        "de": sum(padded.count(marker) for marker in de_markers),
-        "fr": sum(padded.count(marker) for marker in fr_markers)
+        "de": len(words & de_markers),
+        "fr": len(words & fr_markers)
     }
     return max(scores, key=scores.get) if max(scores.values()) > 0 else "en"
 
-def tag_document(text, language="en"):
-    language = language.split("-")[0].lower() if language != "auto" else detect_language(text)
 
-    if language not in LANGUAGE_MODELS:
-        raise ValueError("Unsupported language")
+def _normalize_for_matching(text):
+    normalized = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(char for char in normalized if not unicodedata.combining(char))
 
-    if language not in models:
-        models[language] = spacy.load(LANGUAGE_MODELS[language])
 
-    doc = models[language](text)
-
+def _format_tags(doc, text, language):
     entities = []
     tags = []
     contexts = []
-    lower_text = text.lower()
-    words = set(lower_text.replace(",", " ").replace(".", " ").split())
+    words = set(re.findall(r"\b\w+\b", _normalize_for_matching(text)))
 
     # Extract named entities
     for ent in doc.ents:
@@ -89,7 +85,7 @@ def tag_document(text, language="en"):
 
     # Add context tags only when their keywords occur in the document.
     for context_tag, terms in CONTEXT_TERMS[language].items():
-        if any(term in lower_text for term in terms):
+        if any(term in words for term in terms):
             tags.append(context_tag)
 
     # Remove duplicate tags without changing their first-seen order.
@@ -107,3 +103,37 @@ def tag_document(text, language="en"):
         "contexts": contexts,
         "language": language
     }
+
+
+def tag_documents_batch(texts, language="en", batch_size=64):
+    if batch_size < 1:
+        raise ValueError("batch_size must be a positive integer.")
+    if len(texts) == 0:
+        return []
+
+    languages = [
+        detect_language(text) if language == "auto" else language.split("-")[0].lower()
+        for text in texts
+    ]
+    if any(selected not in LANGUAGE_MODELS for selected in languages):
+        raise ValueError("Unsupported language")
+
+    results = [None] * len(texts)
+    indices_by_language = {}
+    for index, selected in enumerate(languages):
+        indices_by_language.setdefault(selected, []).append(index)
+
+    for selected, indices in indices_by_language.items():
+        if selected not in models:
+            models[selected] = spacy.load(LANGUAGE_MODELS[selected])
+        nlp = models[selected]
+        for start in range(0, len(indices), batch_size):
+            batch_indices = indices[start:start + batch_size]
+            batch_texts = [texts[index] for index in batch_indices]
+            for index, doc in zip(batch_indices, nlp.pipe(batch_texts, batch_size=batch_size)):
+                results[index] = _format_tags(doc, texts[index], selected)
+    return results
+
+
+def tag_document(text, language="en"):
+    return tag_documents_batch([text], language)[0]

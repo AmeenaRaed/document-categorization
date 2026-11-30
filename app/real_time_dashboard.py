@@ -2,6 +2,7 @@ import sys
 import time
 import os
 import json
+import io
 from datetime import datetime
 from pathlib import Path
 
@@ -9,10 +10,12 @@ import pandas as pd
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent
+SAMPLES = ROOT / "data" / "samples"
 sys.path.insert(0, str(ROOT))
 
 from models.tagger import detect_language, tag_document
 from models.text_classifier import DEFAULT_MODEL_DIR, load_classifier, predict_categories
+from utils.batch_processing import process_csv_upload
 
 @st.cache_resource
 def cached_classifier(model_dir, metadata_mtime, weights_mtime):
@@ -28,12 +31,45 @@ language_choice = st.selectbox("Language", ["auto", "en", "de", "fr"])
 threshold = st.slider("Category probability threshold", 0.0, 1.0, 0.5, 0.05)
 text = st.text_area("Document text", height=240)
 uploaded_file = st.file_uploader("Or upload a text document", type=["txt"])
+sample_document = st.selectbox(
+    "Or choose a sample document",
+    ["None", "Renewable energy", "Working conditions"],
+)
+batch_file = st.file_uploader(
+    "Or upload a CSV for batch processing (requires a 'text' column)",
+    type=["csv"],
+)
+use_sample_batch = st.checkbox("Use sample batch CSV")
+st.caption(
+    "Batch input takes priority over single documents. Uploaded files take priority "
+    "over samples; a selected sample document takes priority over entered text."
+)
+batch_size = int(st.number_input("Documents per batch", min_value=1, max_value=128, value=32))
 
 if uploaded_file:
     text = uploaded_file.getvalue().decode("utf-8")
+elif sample_document != "None":
+    sample_path = SAMPLES / {
+        "Renewable energy": "renewable_energy.txt",
+        "Working conditions": "working_conditions.txt",
+    }[sample_document]
+    try:
+        text = sample_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        st.error(f"Cannot read sample document: {error}")
+        st.stop()
+    with st.expander("Preview sample document"):
+        st.write(text)
 
-if st.button("Analyze document", type="primary"):
-    if not text.strip():
+if batch_file is None and use_sample_batch:
+    try:
+        batch_file = io.BytesIO((SAMPLES / "batch_documents.csv").read_bytes())
+    except OSError as error:
+        st.error(f"Cannot read sample batch CSV: {error}")
+        st.stop()
+
+if st.button("Analyze document(s)", type="primary"):
+    if batch_file is None and not text.strip():
         st.error("Enter or upload a non-empty document.")
         st.stop()
 
@@ -47,29 +83,73 @@ if st.button("Analyze document", type="primary"):
         st.stop()
 
     start = time.perf_counter()
-    detected_language = detect_language(text) if language_choice == "auto" else language_choice
     model, tokenizer, metadata = cached_classifier(
         str(model_dir), metadata_file.stat().st_mtime_ns, weights_file.stat().st_mtime_ns
     )
-    category_scores = predict_categories(text, model, tokenizer, metadata)
-    categories = [(name, score) for name, score in category_scores.items() if score > threshold]
-    tagging_result = tag_document(text, detected_language)
-    elapsed = time.perf_counter() - start
-    st.session_state.result = {
-        "language": detected_language,
-        "scores": category_scores,
-        "categories": categories,
-        "tagging": tagging_result,
-        "elapsed": elapsed,
-    }
-    st.session_state.history.append({
-        "time": datetime.now(),
-        "language": detected_language,
-        "categories": [name for name, _ in categories],
-        "tags": tagging_result["tags"],
-        "confidence": max(category_scores.values()),
-        "elapsed": elapsed,
-    })
+    if batch_file is not None:
+        try:
+            batch_start = time.perf_counter()
+            batch_result = process_csv_upload(
+                batch_file, model, tokenizer, metadata, language_choice, threshold, batch_size
+            )
+        except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as error:
+            st.error(f"Cannot process batch CSV: {error}")
+            st.stop()
+        batch_result["elapsed"] = time.perf_counter() - batch_start
+        st.session_state.batch_result = batch_result
+        st.session_state.pop("result", None)
+    else:
+        detected_language = detect_language(text) if language_choice == "auto" else language_choice
+        category_scores = predict_categories(text, model, tokenizer, metadata)
+        categories = [(name, score) for name, score in category_scores.items() if score > threshold]
+        tagging_result = tag_document(text, detected_language)
+        elapsed = time.perf_counter() - start
+        st.session_state.result = {
+            "language": detected_language,
+            "scores": category_scores,
+            "categories": categories,
+            "tagging": tagging_result,
+            "elapsed": elapsed,
+        }
+        st.session_state.history.append({
+            "time": datetime.now(),
+            "language": detected_language,
+            "categories": [name for name, _ in categories],
+            "tags": tagging_result["tags"],
+            "confidence": max(category_scores.values()),
+            "elapsed": elapsed,
+        })
+        st.session_state.pop("batch_result", None)
+
+if "batch_result" in st.session_state:
+    batch_result = st.session_state.batch_result
+    st.header("Batch results")
+    total_time = batch_result["elapsed"]
+    columns = st.columns(4)
+    columns[0].metric("Documents", batch_result["total"])
+    columns[1].metric("Processed", batch_result["processed"])
+    columns[2].metric("Skipped empty", batch_result["skipped"])
+    columns[3].metric(
+        "Throughput",
+        f"{batch_result['processed'] / total_time:.2f} documents/s" if total_time > 0 else "N/A",
+    )
+    st.caption(f"Batch latency: {total_time * 1000:.1f} ms total.")
+    st.download_button(
+        "Download batch results CSV",
+        data=batch_result["csv"].encode("utf-8"),
+        file_name="document_results.csv",
+        mime="text/csv",
+    )
+    for values, title in (
+        (batch_result["languages"], "Language counts"),
+        (batch_result["categories"], "Category counts"),
+        (batch_result["tags"], "Tag counts"),
+    ):
+        st.subheader(title)
+        if values:
+            st.bar_chart(pd.Series(values).sort_values(ascending=False).head(20))
+        else:
+            st.info(f"No {title.lower()} to display.")
 
 if "result" in st.session_state:
     result = st.session_state.result

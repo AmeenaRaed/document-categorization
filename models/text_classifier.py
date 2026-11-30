@@ -151,17 +151,32 @@ def load_classifier(directory):
 
 
 def predict_categories(text, model, tokenizer, metadata):
-    tokens = text_tokenization(
-        text,
-        tokenizer=tokenizer,
-        padding=metadata["padding"],
-        max_length=metadata["max_length"],
-        truncation=metadata["truncation"],
-        add_special_tokens=metadata["add_special_tokens"],
-    )
-    inputs = {
-        key: np.asarray(tokens[key], dtype=np.int32)
-        for key in ("input_ids", "attention_mask")
-    }
-    probabilities = model(inputs, training=False).numpy()[0]
-    return dict(zip(metadata["label_names"], probabilities.tolist()))
+    return predict_categories_batch([text], model, tokenizer, metadata)[0]
+
+
+def predict_categories_batch(texts, model, tokenizer, metadata, batch_size=32):
+    if batch_size < 1:
+        raise ValueError("batch_size must be a positive integer.")
+    if len(texts) == 0:
+        return []
+
+    results = []
+    for start in range(0, len(texts), batch_size):
+        tokens = text_tokenization(
+            texts[start:start + batch_size],
+            tokenizer=tokenizer,
+            padding=True,
+            max_length=metadata["max_length"],
+            truncation=metadata["truncation"],
+            add_special_tokens=metadata["add_special_tokens"],
+        )
+        inputs = {
+            key: np.asarray(tokens[key], dtype=np.int32)
+            for key in ("input_ids", "attention_mask")
+        }
+        probabilities = model(inputs, training=False).numpy()
+        results.extend(
+            dict(zip(metadata["label_names"], row.tolist()))
+            for row in probabilities
+        )
+    return results

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 import torch
+import tensorflow as tf
 from datasets import ClassLabel, Dataset, DatasetDict, Features, Sequence, Value
 from streamlit.testing.v1 import AppTest
 from tokenizers import Tokenizer
@@ -15,7 +16,7 @@ from tokenizers.pre_tokenizers import Whitespace
 from transformers import PreTrainedTokenizerFast, TFAutoModel, XLMRobertaConfig, XLMRobertaModel
 
 import train
-from models.text_classifier import LABEL_IDS, LABEL_NAMES, build_classifier, load_classifier, predict_categories, save_classifier
+from models.text_classifier import LABEL_IDS, LABEL_NAMES, build_classifier, load_classifier, predict_categories, predict_categories_batch, save_classifier
 from utils import text_preprocessing
 from utils.transfer_learning import freeze_encoder, get_encoder, unfreeze_top_encoder_layers
 
@@ -56,6 +57,42 @@ def small_dataset():
 
 
 class TrainingPipelineTests(unittest.TestCase):
+    def test_batched_predictions_call_model_once(self):
+        tokenizer = small_tokenizer()
+        metadata = {
+            "label_names": LABEL_NAMES,
+            "padding": True,
+            "max_length": 12,
+            "truncation": True,
+            "add_special_tokens": True,
+        }
+        input_shapes = []
+
+        def model(inputs, training):
+            batch_shape = tuple(inputs["input_ids"].shape)
+            input_shapes.append(batch_shape)
+            probabilities = np.zeros((batch_shape[0], len(LABEL_NAMES)), dtype=np.float32)
+            for index in range(batch_shape[0]):
+                probabilities[index, index % 2] = 0.8 if index % 2 == 0 else 0.7
+            return tf.convert_to_tensor(probabilities)
+
+        results = predict_categories_batch(["law", "law trade"], model, tokenizer, metadata)
+
+        self.assertEqual(input_shapes, [(2, 2)])
+        self.assertLess(input_shapes[0][1], metadata["max_length"])
+        self.assertAlmostEqual(results[0][LABEL_NAMES[0]], 0.8)
+        self.assertAlmostEqual(results[1][LABEL_NAMES[1]], 0.7)
+        self.assertEqual(predict_categories_batch([], model, tokenizer, metadata), [])
+        self.assertEqual(input_shapes, [(2, 2)])
+
+        chunked = predict_categories_batch(
+            ["law", "trade", "law trade"], model, tokenizer, metadata, batch_size=2
+        )
+        self.assertEqual(input_shapes[1:], [(2, 1), (1, 2)])
+        self.assertEqual(len(chunked), 3)
+        with self.assertRaisesRegex(ValueError, "batch_size"):
+            predict_categories_batch(["law"], model, tokenizer, metadata, batch_size=0)
+
     def test_load_safetensors_pretrained_encoder(self):
         config = XLMRobertaConfig(
             vocab_size=6, hidden_size=8, num_hidden_layers=2,
@@ -139,7 +176,7 @@ class TrainingPipelineTests(unittest.TestCase):
                 patch.object(train, "get_tokenizer", return_value=tokenizer),
                 patch.object(train, "build_classifier", return_value=model),
                 patch.object(text_preprocessing, "text_tokenization", side_effect=short_tokenization),
-                patch("models.classifier_artifact.MAX_LENGTH", 12),
+                patch("models.text_classifier.MAX_LENGTH", 12),
                 patch.object(model, "fit", side_effect=capture_fit),
             ):
                 train.main()
